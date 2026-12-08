@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Signal / Paper</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app">
+
+    <!-- ① 사진 뷰어 -->
+    <section class="viewer" aria-label="사진 뷰어">
+      <button class="arrow arrow--prev" id="prevBtn" aria-label="이전 사진">
+        <svg viewBox="0 0 24 60" aria-hidden="true"><polyline points="20,2 4,30 20,58" /></svg>
+      </button>
+
+      <div class="stage" id="stage">
+        <!-- 색지는 항상 이 레이어(사진 뒤)에 놓입니다 -->
+        <div class="paper-layer" id="paperLayer"></div>
+        <figure class="photo-wrap" id="photoWrap">
+          <canvas id="photoCanvas" role="img" aria-label="사진"></canvas>
+        </figure>
+      </div>
+
+      <button class="arrow arrow--next" id="nextBtn" aria-label="다음 사진">
+        <svg viewBox="0 0 24 60" aria-hidden="true"><polyline points="4,2 20,30 4,58" /></svg>
+      </button>
+    </section>
+
+    <!-- 오른쪽: 쌓인 색지 위에 콘솔이 놓여 있음 -->
+    <div class="side">
+      <!-- ③ 키보드 콘솔 -->
+      <section class="console" aria-label="조작 패널">
+        <div class="plate">
+          <div class="board" id="board">
+          <div class="controls">
+            <div class="knobs" aria-hidden="true">
+              <span class="knob" id="knobA"></span><span class="knob" id="knobB"></span>
+            </div>
+            <div class="slots">
+              <!-- 첫 줄: 픽셀화 / 둘째 줄: 색상 하프톤 — 왼쪽(원본) → 오른쪽(최대) -->
+              <div class="slot" id="slotPixel">
+                <div class="black-key" id="sliderPixel" tabindex="0" role="slider"
+                     aria-label="픽셀화" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+              </div>
+              <div class="slot" id="slotHalftone">
+                <div class="black-key" id="sliderHalftone" tabindex="0" role="slider"
+                     aria-label="색상 하프톤" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+              </div>
+            </div>
+          </div>
+          </div>
+        </div>
+
+      </section>
+      <!-- ② 색지 더미 -->
+      <aside class="stack" id="stack" aria-label="색지 더미 — 드래그해서 사진 쪽으로 옮기세요"></aside>
+    </div>
+
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>

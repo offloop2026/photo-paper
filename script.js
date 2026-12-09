@@ -2,12 +2,20 @@
    설정 — 여기만 바꾸면 됩니다
    ===================================================== */
 
-// 사진 4~7장. images 폴더에 넣고 경로만 적어 주세요. (가로·세로 모두 가능)
+// 사진 목록. images 폴더에 넣고 경로만 적어 주세요. (가로·세로 모두 가능)
 const PHOTOS = [
   { src: "images/photo-1.png", alt: "골목과 장식 줄" },
-  { src: "images/photo-2.png", alt: "눈 덮인 벤치와 두 사람" },
-  { src: "images/photo-3.png", alt: "계단과 건물" },
-  { src: "images/photo-4.png", alt: "밤의 눈길과 표지판" },
+  { src: "images/photo-2.jpg", alt: "사진 2" },
+  { src: "images/photo-3.jpg", alt: "사진 3" },
+  { src: "images/photo-4.jpg", alt: "사진 4" },
+  { src: "images/photo-5.jpg", alt: "사진 5" },
+  { src: "images/photo-6.jpg", alt: "사진 6" },
+  { src: "images/photo-7.jpg", alt: "사진 7" },
+  { src: "images/photo-8.jpg", alt: "사진 8" },
+  { src: "images/photo-9.jpg", alt: "사진 9" },
+  { src: "images/photo-10.jpg", alt: "사진 10" },
+  { src: "images/photo-11.jpg", alt: "사진 11" },
+  { src: "images/photo-12.jpg", alt: "사진 12" },
 ];
 
 // 배경을 지운 사진의 가장자리에 남은 하얀 테두리를 자동으로 지울지

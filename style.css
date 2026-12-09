@@ -557,6 +557,9 @@ button { font: inherit; color: inherit; }
   transition: filter 1.2s ease;
 }
 .sun-status {
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
   margin: 6px 1px 0;
   font-size: 10px;
   line-height: 1.45;

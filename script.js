@@ -843,17 +843,17 @@ function updateSun() {
   document.documentElement.style.setProperty("--sun", color.toFixed(3));
   state.sun = color;
 
-  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // 윗줄: 스톡홀름 시각, 아랫줄: 서울 시각 (숫자만)
   const el = $("sunStatus");
   if (el) {
-    const up = alt >= -0.833;
-    const next = nextSunEvent(date, !up);
-    const nextTxt = next
-      ? `${up ? "해넘이" : "해돋이"} ${fmtTime(next, PLACE.timeZone)}` +
-        (fixed ? "" : ` (여기 ${fmtTime(next, here)})`)
-      : "";
-    el.textContent = `${PLACE.name} ${fmtTime(date, PLACE.timeZone)} · ${up ? "해가 떠 있어요" : "해가 없어요"} · ${nextTxt}`;
-    el.classList.toggle("is-day", up);
+    el.innerHTML = "";
+    [PLACE.timeZone, "Asia/Seoul"].forEach((tz) => {
+      const line = document.createElement("span");
+      line.textContent = fmtTime(date, tz);
+      el.appendChild(line);
+    });
+    el.setAttribute("aria-label", `${PLACE.name} ${fmtTime(date, PLACE.timeZone)}, 서울 ${fmtTime(date, "Asia/Seoul")}`);
+    el.classList.toggle("is-day", alt >= -0.833);
   }
   drawTraces();
 }

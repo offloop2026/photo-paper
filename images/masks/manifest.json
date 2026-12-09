@@ -1,23 +1,23 @@
 {
   "photo-1": {
-    "sky": 3.1,
-    "cloud": 1.14,
-    "light": 1.8
+    "sky": 6.45,
+    "cloud": 0.62,
+    "light": 1.75
   },
   "photo-2": {
     "sky": 0.0,
     "cloud": 0.0,
-    "light": 1.43
+    "light": 0.93
   },
   "photo-3": {
     "sky": 0.0,
     "cloud": 0.0,
-    "light": 1.1
+    "light": 1.05
   },
   "photo-4": {
     "sky": 0.0,
     "cloud": 0.0,
-    "light": 3.24
+    "light": 3.3
   },
   "photo-5": {
     "sky": 0.0,
@@ -30,23 +30,23 @@
     "light": 0.0
   },
   "photo-7": {
-    "sky": 0.15,
+    "sky": 37.23,
     "cloud": 0.0,
     "light": 0.0
   },
   "photo-8": {
-    "sky": 0.07,
+    "sky": 2.12,
     "cloud": 0.0,
     "light": 0.0
   },
   "photo-9": {
     "sky": 0.0,
     "cloud": 0.0,
-    "light": 1.72
+    "light": 1.48
   },
   "photo-10": {
-    "sky": 25.77,
-    "cloud": 5.3,
+    "sky": 28.18,
+    "cloud": 5.36,
     "light": 0.0
   },
   "photo-11": {

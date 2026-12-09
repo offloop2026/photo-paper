@@ -67,6 +67,42 @@ def clean_binary_mask(raw_mask: np.ndarray) -> np.ndarray:
     return ~non_mask
 
 
+def refine_region(mask, rgb, grow=0.5, min_area=0.3, close_px=0):
+    """AI가 잡은 영역(mask)에서 출발해, 밝기가 비슷하고 매끈하게 이어진 부분까지 넓힘.
+    grow: 0이면 넓히지 않음, 1에 가까울수록 더 어두운 곳까지 넓힘.
+    min_area: 이 % 보다 작은 조각은 오인식으로 보고 지움."""
+    h, w = mask.shape
+    lum = (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]) / 255.0
+    # 작은 오인식 조각 제거
+    lab, n = ndimage.label(mask)
+    if n:
+        sizes = ndimage.sum(np.ones_like(lum), lab, index=np.arange(1, n + 1))
+        keep = np.zeros(n + 1, bool)
+        keep[1:] = sizes >= h * w * min_area / 100.0
+        mask = keep[lab]
+    if grow <= 0 or not mask.any():
+        return mask
+    seed_l = lum[mask]
+    lo = np.percentile(seed_l, 10) - 0.35 * grow      # 하늘 중 어두운 쪽보다 조금 더 어두운 곳까지
+    # 매끈한 곳(무늬·윤곽이 적은 곳)만: 국소 밝기 변화가 작을 것
+    sm = ndimage.uniform_filter(lum, 9)
+    var = ndimage.uniform_filter(lum * lum, 9) - sm * sm
+    smooth = var < (0.004 + 0.01 * grow)
+    cand = (lum >= lo) & smooth | mask
+    lab, n = ndimage.label(cand)
+    hit = np.unique(lab[mask]); hit = hit[hit > 0]
+    grown = np.isin(lab, hit)
+    grown = ndimage.binary_opening(grown, np.ones((3, 3)))
+    # 하늘 안의 작은 구멍(새, 전선 틈 등) 메우기
+    holes = ndimage.binary_fill_holes(grown) & ~grown
+    hl, hn = ndimage.label(holes)
+    if hn:
+        hs = ndimage.sum(np.ones_like(lum), hl, index=np.arange(1, hn + 1))
+        small = np.zeros(hn + 1, bool); small[1:] = hs < h * w * 0.002
+        grown |= small[hl]
+    return grown | mask
+
+
 def ensure_originals() -> list[Path]:
     ORIGINALS_DIR.mkdir(parents=True, exist_ok=True)
     existing = [
@@ -207,6 +243,13 @@ def main() -> None:
             prob_map = sky_prob if wid == "sky" else clip_probs[wid]
             raw_mask = (prob_map >= thresh) & opaque_region
             cleaned = clean_binary_mask(raw_mask)
+            # 넓히기 보정: words.json의 grow(0~1)·min_area(%)
+            cleaned = refine_region(
+                cleaned,
+                np.asarray(rgb, dtype=np.float32),
+                grow=float(word.get("grow", 0)),
+                min_area=float(word.get("min_area", 0.3)),
+            ) & opaque_region
             pct = round(float(cleaned.mean() * 100.0), 2)
             manifest[stem][wid] = pct
 

@@ -1,6 +1,5 @@
 [
-  { "id": "sky",   "label": "하늘", "prompt": "sky",                      "threshold": 0.5 },
-  { "id": "cloud", "label": "구름", "prompt": "clouds",                   "threshold": 0.4 },
-  { "id": "light", "label": "빛",   "prompt": "bright light, glow, lamp", "threshold": 0.4 }
+  { "id": "sky",   "label": "하늘", "prompt": "sky",                      "threshold": 0.3, "grow": 0.5, "min_area": 0.3 },
+  { "id": "cloud", "label": "구름", "prompt": "clouds",                   "threshold": 0.4, "grow": 0,   "min_area": 0.3 },
+  { "id": "light", "label": "빛",   "prompt": "bright light, glow, lamp", "threshold": 0.4, "grow": 0,   "min_area": 0.3 }
 ]
-

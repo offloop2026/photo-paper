@@ -623,6 +623,58 @@ const stackEls = [];
 const placed = new Map();   // element -> { cfgIndex, x, y } (스테이지 대비 비율, 좌상단)
 let zTop = 1;
 
+/* ---------- 흔적: 대어 봤다가 옮기거나 뺀 색지의 자국 ---------- */
+
+// 자국의 진하기 (0~1). 여러 번 겹칠수록 진해짐
+const TRACE_FILL = 0.10;
+const TRACE_EDGE = 0.22;
+
+const traces = [];   // { x, y, w, h: 스테이지 대비 비율, cfgIndex }
+const traceCanvas = document.createElement("canvas");
+traceCanvas.className = "trace-layer";
+traceCanvas.setAttribute("aria-hidden", "true");
+paperLayer.appendChild(traceCanvas);
+const tctx2 = traceCanvas.getContext("2d");
+
+function addTrace(el, cfgIndex) {
+  const s = stage.getBoundingClientRect();
+  const r = el.getBoundingClientRect();
+  if (!s.width || !r.width) return;
+  traces.push({
+    x: (r.left - s.left) / s.width, y: (r.top - s.top) / s.height,
+    w: r.width / s.width, h: r.height / s.height, cfgIndex,
+  });
+  drawTraces();
+}
+
+function traceColor(cfg) {
+  return cfg.color || "#3a4244";   // 질감 색지는 평균에 가까운 색으로
+}
+
+function paintTraces(x, W, H, ox = 0, oy = 0) {
+  traces.forEach((t) => {
+    const c = traceColor(PAPERS[t.cfgIndex]);
+    const px = ox + t.x * W, py = oy + t.y * H, pw = t.w * W, ph = t.h * H;
+    x.globalAlpha = TRACE_FILL;
+    x.fillStyle = c;
+    x.fillRect(px, py, pw, ph);
+    x.globalAlpha = TRACE_EDGE;
+    x.strokeStyle = c;
+    x.lineWidth = Math.max(1, W / 900);
+    x.strokeRect(px, py, pw, ph);
+  });
+  x.globalAlpha = 1;
+}
+
+function drawTraces() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = stage.clientWidth, H = stage.clientHeight;
+  traceCanvas.width = Math.round(W * dpr);
+  traceCanvas.height = Math.round(H * dpr);
+  tctx2.clearRect(0, 0, traceCanvas.width, traceCanvas.height);
+  paintTraces(tctx2, traceCanvas.width, traceCanvas.height);
+}
+
 function paintPaper(el, cfg) {
   if (cfg.texture) el.style.backgroundImage = `url("${cfg.texture}")`;
   if (cfg.color) el.style.backgroundColor = cfg.color;
@@ -688,9 +740,13 @@ function startDrag(e, { fromStack = null, el = null } = {}) {
     el.style.height = `${h}px`;
     offX = w / 2; offY = h / 2;
     el.addEventListener("pointerdown", (ev) => startDrag(ev, { el }));
-    el.addEventListener("dblclick", () => returnPaper(el));
+    el.addEventListener("dblclick", () => {
+      if (placed.has(el)) addTrace(el, placed.get(el).cfgIndex);
+      returnPaper(el);
+    });
   } else {
     cfgIndex = placed.get(el).cfgIndex;
+    addTrace(el, cfgIndex);
     const r = el.getBoundingClientRect();
     offX = e.clientX - r.left; offY = e.clientY - r.top;
   }
@@ -816,6 +872,8 @@ function composeSnapshot() {
   const x = c.getContext("2d");
   x.fillStyle = "#f4f4f2";
   x.fillRect(0, 0, c.width, c.height);
+
+  paintTraces(x, c.width, c.height);
 
   const papers = [...placed.entries()].sort(
     (a, b) => (Number(a[0].style.zIndex) || 0) - (Number(b[0].style.zIndex) || 0)
@@ -990,6 +1048,7 @@ window.addEventListener("resize", () => {
     layoutPhoto();
     layoutStack();
     relayoutPlaced();
+    drawTraces();
     renderSnaps();
     setPixel(state.pixel);
     setHalftone(state.halftone);

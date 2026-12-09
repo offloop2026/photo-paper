@@ -264,8 +264,10 @@ button { font: inherit; color: inherit; }
   background: radial-gradient(circle at 40% 35%, #4a4e52, #121416 70%);
   box-shadow: 0 2px 3px rgba(0,0,0,.35);
   position: relative;
+  cursor: pointer;
   transition: transform .15s;
 }
+.knob:focus-visible { outline: 1px dashed var(--ink); outline-offset: 2px; }
 .knob::after {
   content: "";
   position: absolute;

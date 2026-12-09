@@ -51,6 +51,12 @@ const HALFTONE_ANGLES = [0, 0, 0];
 //               "transparent" = 점 사이를 전부 투명하게 (점만 떠 있고 뒤의 색지가 비침)
 const HALFTONE_GAP = "transparent";
 
+// 랜덤 잘라내기 (네모·세모)
+const CUT_ENABLED = true;               // 기능 켜기/끄기
+const CUT_SHAPES = ["rect", "triangle"]; // 쓸 모양
+const CUT_MIN = 0.25;                   // 최소 크기(사진 대비)
+const CUT_MAX = 0.55;                   // 최대 크기(사진 대비)
+
 /* ===================================================== */
 
 const $ = (id) => document.getElementById(id);
@@ -71,7 +77,47 @@ const state = {
   pixel: 0,          // 0(원본) ~ 1(최대 픽셀화)
   halftone: 0,       // 0(원본) ~ 1(최대 반경 색상 하프톤)
   images: [],
+  cut: null,         // 랜덤 잘라내기 모양 (사진 대비 0~1 비율 좌표)
 };
+
+function makeRandomCut() {
+  if (!CUT_ENABLED || !CUT_SHAPES.length) return null;
+  const shape = CUT_SHAPES[Math.floor(Math.random() * CUT_SHAPES.length)];
+  const rand = (min, max) => min + Math.random() * (max - min);
+  const w = rand(CUT_MIN, CUT_MAX);
+  const h = rand(CUT_MIN, CUT_MAX);
+  const x = rand(-0.08, 1.08 - w);
+  const y = rand(-0.08, 1.08 - h);
+
+  if (shape === "triangle") {
+    const triArea = (a, b, c) =>
+      Math.abs((a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1])) / 2);
+    let points = null;
+    for (let tries = 0; tries < 30; tries++) {
+      const cand = [
+        [x + Math.random() * w, y + Math.random() * h],
+        [x + Math.random() * w, y + Math.random() * h],
+        [x + Math.random() * w, y + Math.random() * h],
+      ];
+      if (triArea(cand[0], cand[1], cand[2]) >= 0.22 * w * h) {
+        points = cand;
+        break;
+      }
+    }
+    if (!points) {
+      points = [
+        [x + rand(0, 0.25) * w, y + rand(0.75, 1) * h],
+        [x + rand(0.35, 0.65) * w, y + rand(0, 0.25) * h],
+        [x + rand(0.75, 1) * w, y + rand(0.65, 1) * h],
+      ];
+    }
+    return { shape: "triangle", points };
+  }
+
+  return { shape: "rect", x, y, w, h };
+}
+
+state.cut = makeRandomCut();
 
 /* ---------- 사진 불러오기 & 그리기 ---------- */
 
@@ -307,6 +353,27 @@ function drawHalftone() {
   ctx.globalCompositeOperation = "source-over";
 }
 
+function applyCut() {
+  if (!CUT_ENABLED || !state.cut) return;
+  const cw = canvas.width, ch = canvas.height;
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.fillStyle = "#000";
+  ctx.beginPath();
+  if (state.cut.shape === "rect") {
+    const { x, y, w, h } = state.cut;
+    ctx.rect(x * cw, y * ch, w * cw, h * ch);
+  } else if (state.cut.shape === "triangle") {
+    const [p0, p1, p2] = state.cut.points;
+    ctx.moveTo(p0[0] * cw, p0[1] * ch);
+    ctx.lineTo(p1[0] * cw, p1[1] * ch);
+    ctx.lineTo(p2[0] * cw, p2[1] * ch);
+    ctx.closePath();
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
 let drawQueued = false;
 function drawPhoto() {
   if (drawQueued) return;
@@ -323,7 +390,14 @@ function drawPhoto() {
       drawPixelated(base, bctx);
       drawHalftone();
     }
+    applyCut();
   });
+}
+
+function rerollCut() {
+  if (!CUT_ENABLED) return;
+  state.cut = makeRandomCut();
+  drawPhoto();
 }
 
 function showPhoto(i) {
@@ -333,6 +407,7 @@ function showPhoto(i) {
   photoWrap.classList.add("is-fading");
   setTimeout(() => {
     state.index = next;
+    state.cut = makeRandomCut();
     layoutPhoto();
     photoWrap.classList.remove("is-fading");
     updateDots();
@@ -415,6 +490,21 @@ Object.entries(sliders).forEach(([name, s]) => {
   s.el.addEventListener("keydown", (e) => {
     if (e.key === "ArrowRight" || e.key === "ArrowUp") { setValue(name, state[name] + 0.05); e.preventDefault(); e.stopPropagation(); }
     if (e.key === "ArrowLeft" || e.key === "ArrowDown") { setValue(name, state[name] - 0.05); e.preventDefault(); e.stopPropagation(); }
+  });
+});
+
+["knobA", "knobB"].forEach((id) => {
+  const knob = $(id);
+  if (!knob) return;
+  knob.setAttribute("role", "button");
+  knob.setAttribute("tabindex", "0");
+  knob.setAttribute("aria-label", "다른 모양으로 다시 자르기");
+  knob.addEventListener("click", rerollCut);
+  knob.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      rerollCut();
+    }
   });
 });
 
@@ -570,6 +660,7 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "ArrowDown") { setPixel(state.pixel - 0.05); e.preventDefault(); }
   else if (e.key === "]") setHalftone(state.halftone + 0.05);
   else if (e.key === "[") setHalftone(state.halftone - 0.05);
+  else if (!e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "r" || e.key === "R" || e.code === "KeyR")) rerollCut();
   else if (/^[1-7]$/.test(e.key) && Number(e.key) <= PHOTOS.length) showPhoto(Number(e.key) - 1);
 });
 

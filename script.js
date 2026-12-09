@@ -626,8 +626,9 @@ let zTop = 1;
 /* ---------- 흔적: 대어 봤다가 옮기거나 뺀 색지의 자국 ---------- */
 
 // 자국의 진하기 (0~1). 여러 번 겹칠수록 진해짐
-const TRACE_FILL = 0.10;
-const TRACE_EDGE = 0.22;
+const TRACE_FILL = 0.14;
+// 자국 가장자리가 흐려지는 폭 (색지 짧은 변 대비 비율, 클수록 더 부드럽게 번짐)
+const TRACE_SOFT = 0.12;
 // '흔적 보기' 노브(둥근 노브 오른쪽): 0 = 자국 안 보임, 0.5 = 기본, 1 = 가장 진하게
 let traceLevel = 0.5;
 const traceGain = () => Math.pow(traceLevel / 0.5, 1.6);
@@ -654,19 +655,31 @@ function traceColor(cfg) {
   return cfg.color || "#3a4244";   // 질감 색지는 평균에 가까운 색으로
 }
 
+function hexToRgba(hex, a) {
+  const h = hex.replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+// 테두리 선 없이, 가장자리가 그라데이션으로 옅어지는 자국
+// (그림자 번짐을 이용해 모든 브라우저에서 같은 모양으로 그림)
 function paintTraces(x, W, H, ox = 0, oy = 0) {
+  const alpha = Math.min(1, TRACE_FILL * traceGain());
+  if (alpha <= 0.001) return;
+  x.save();
   traces.forEach((t) => {
-    const c = traceColor(PAPERS[t.cfgIndex]);
     const px = ox + t.x * W, py = oy + t.y * H, pw = t.w * W, ph = t.h * H;
-    x.globalAlpha = Math.min(1, TRACE_FILL * traceGain());
-    x.fillStyle = c;
-    x.fillRect(px, py, pw, ph);
-    x.globalAlpha = Math.min(1, TRACE_EDGE * traceGain());
-    x.strokeStyle = c;
-    x.lineWidth = Math.max(1, W / 900);
-    x.strokeRect(px, py, pw, ph);
+    const soft = Math.max(2, Math.min(pw, ph) * TRACE_SOFT);
+    const far = 100000;
+    x.shadowColor = hexToRgba(traceColor(PAPERS[t.cfgIndex]), alpha);
+    x.shadowBlur = soft;
+    x.shadowOffsetX = far;
+    x.shadowOffsetY = 0;
+    x.fillStyle = "#000";
+    // 화면 밖에 그리고 그 '번진 그림자'만 제자리에 떨어지게 함
+    x.fillRect(px + soft / 2 - far, py + soft / 2, Math.max(1, pw - soft), Math.max(1, ph - soft));
   });
-  x.globalAlpha = 1;
+  x.restore();
 }
 
 function drawTraces() {

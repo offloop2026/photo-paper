@@ -1,0 +1,62 @@
+{
+  "photo-1": {
+    "sky": 3.1,
+    "cloud": 1.14,
+    "light": 1.8
+  },
+  "photo-2": {
+    "sky": 0.0,
+    "cloud": 0.0,
+    "light": 1.43
+  },
+  "photo-3": {
+    "sky": 0.0,
+    "cloud": 0.0,
+    "light": 1.1
+  },
+  "photo-4": {
+    "sky": 0.0,
+    "cloud": 0.0,
+    "light": 3.24
+  },
+  "photo-5": {
+    "sky": 0.0,
+    "cloud": 0.0,
+    "light": 0.0
+  },
+  "photo-6": {
+    "sky": 0.0,
+    "cloud": 0.0,
+    "light": 0.0
+  },
+  "photo-7": {
+    "sky": 0.15,
+    "cloud": 0.0,
+    "light": 0.0
+  },
+  "photo-8": {
+    "sky": 0.07,
+    "cloud": 0.0,
+    "light": 0.0
+  },
+  "photo-9": {
+    "sky": 0.0,
+    "cloud": 0.0,
+    "light": 1.72
+  },
+  "photo-10": {
+    "sky": 25.77,
+    "cloud": 5.3,
+    "light": 0.0
+  },
+  "photo-11": {
+    "sky": 0.0,
+    "cloud": 0.0,
+    "light": 0.0
+  },
+  "photo-12": {
+    "sky": 0.0,
+    "cloud": 0.0,
+    "light": 0.0
+  }
+}

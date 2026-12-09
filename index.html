@@ -9,6 +9,14 @@
 <body>
   <main class="app">
 
+    <!-- 왼쪽 상단: 단어 필터 -->
+    <aside class="word-bar" aria-label="단어 투명화 필터">
+      <div class="word-chips" id="wordChips"></div>
+    </aside>
+
+    <!-- 왼쪽: 저장된 화면 더미 -->
+    <aside class="snap-stack" id="snapStack" aria-label="저장된 화면 더미"></aside>
+
     <!-- ① 사진 뷰어 -->
     <section class="viewer" aria-label="사진 뷰어">
       <button class="arrow arrow--prev" id="prevBtn" aria-label="이전 사진">
@@ -21,6 +29,7 @@
         <figure class="photo-wrap" id="photoWrap">
           <canvas id="photoCanvas" role="img" aria-label="사진"></canvas>
         </figure>
+        <button type="button" class="save-btn" id="saveBtn" aria-label="지금 화면 저장"></button>
       </div>
 
       <button class="arrow arrow--next" id="nextBtn" aria-label="다음 사진">
@@ -35,8 +44,8 @@
         <div class="plate">
           <div class="board" id="board">
           <div class="controls">
-            <div class="knobs">
-              <span class="knob" id="knobA" role="button" tabindex="0" aria-label="다른 모양으로 다시 자르기"></span><span class="knob" id="knobB" role="button" tabindex="0" aria-label="다른 모양으로 다시 자르기"></span>
+            <div class="knobs" aria-hidden="true">
+              <span class="knob" id="knobA"></span><span class="knob" id="knobB"></span>
             </div>
             <div class="slots">
               <!-- 첫 줄: 픽셀화 / 둘째 줄: 색상 하프톤 — 왼쪽(원본) → 오른쪽(최대) -->
@@ -59,6 +68,22 @@
     </div>
 
   </main>
+
+  <div class="flash-overlay" id="flashOverlay" aria-hidden="true"></div>
+
+  <div class="snap-modal" id="snapModal" hidden role="dialog" aria-modal="true" aria-label="저장된 화면 보기">
+    <div class="snap-modal-card">
+      <img class="snap-modal-img" id="snapModalImg" alt="저장된 화면" />
+      <div class="snap-modal-bar">
+        <span class="snap-modal-name" id="snapModalName"></span>
+        <div class="snap-modal-actions">
+          <button type="button" class="snap-modal-btn" id="snapDownloadBtn">다운로드</button>
+          <button type="button" class="snap-modal-btn snap-modal-btn--danger" id="snapDeleteBtn">지우기</button>
+          <button type="button" class="snap-modal-btn" id="snapCloseBtn">닫기</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="script.js"></script>
 </body>

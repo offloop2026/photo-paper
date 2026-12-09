@@ -51,11 +51,24 @@ const HALFTONE_ANGLES = [0, 0, 0];
 //               "transparent" = 점 사이를 전부 투명하게 (점만 떠 있고 뒤의 색지가 비침)
 const HALFTONE_GAP = "transparent";
 
-// 랜덤 잘라내기 (네모·세모)
-const CUT_ENABLED = true;               // 기능 켜기/끄기
-const CUT_SHAPES = ["rect", "triangle"]; // 쓸 모양
-const CUT_MIN = 0.25;                   // 최소 크기(사진 대비)
-const CUT_MAX = 0.55;                   // 최대 크기(사진 대비)
+// AI 단어 투명화: words.json의 단어마다 AI가 미리 만든 마스크
+// (images/masks/<사진 파일 이름>_<단어 id>.png)를 써서 그 부분을 투명하게 합니다.
+// 마스크는 tools/make_masks.py가 만듭니다. 사진을 추가하면 그 스크립트를 한 번 실행하세요.
+const WORDS_URL = "words.json";
+const MASK_DIR = "images/masks";
+// 처음 열었을 때 켜져 있는 단어 → 사진마다 하늘이 자동으로 투명해짐 (끄려면 [])
+const DEFAULT_WORDS = ["sky"];
+// 지금 사진에서 이 면적(%)보다 작게 인식된 단어는 칩을 흐리게 표시
+const WORD_MIN_AREA = 1;
+// words.json을 못 읽을 때(파일을 더블클릭해서 연 경우 등) 쓰는 기본 단어
+const FALLBACK_WORDS = [
+  { id: "sky", label: "하늘" },
+  { id: "cloud", label: "구름" },
+  { id: "light", label: "빛" },
+];
+
+// 저장 버튼으로 모아 둘 화면 최대 개수 (넘으면 오래된 것부터 빠짐)
+const SNAP_LIMIT = 20;
 
 /* ===================================================== */
 
@@ -77,47 +90,11 @@ const state = {
   pixel: 0,          // 0(원본) ~ 1(최대 픽셀화)
   halftone: 0,       // 0(원본) ~ 1(최대 반경 색상 하프톤)
   images: [],
-  cut: null,         // 랜덤 잘라내기 모양 (사진 대비 0~1 비율 좌표)
+  words: [],                        // words.json 단어 목록
+  active: new Set(DEFAULT_WORDS),   // 켜진 단어 id
+  maskAmt: {},                      // 단어별 지금 투명화 정도 0~1 (부드러운 전환용)
+  snaps: [],                        // 저장한 화면 (새것이 앞)
 };
-
-function makeRandomCut() {
-  if (!CUT_ENABLED || !CUT_SHAPES.length) return null;
-  const shape = CUT_SHAPES[Math.floor(Math.random() * CUT_SHAPES.length)];
-  const rand = (min, max) => min + Math.random() * (max - min);
-  const w = rand(CUT_MIN, CUT_MAX);
-  const h = rand(CUT_MIN, CUT_MAX);
-  const x = rand(-0.08, 1.08 - w);
-  const y = rand(-0.08, 1.08 - h);
-
-  if (shape === "triangle") {
-    const triArea = (a, b, c) =>
-      Math.abs((a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1])) / 2);
-    let points = null;
-    for (let tries = 0; tries < 30; tries++) {
-      const cand = [
-        [x + Math.random() * w, y + Math.random() * h],
-        [x + Math.random() * w, y + Math.random() * h],
-        [x + Math.random() * w, y + Math.random() * h],
-      ];
-      if (triArea(cand[0], cand[1], cand[2]) >= 0.22 * w * h) {
-        points = cand;
-        break;
-      }
-    }
-    if (!points) {
-      points = [
-        [x + rand(0, 0.25) * w, y + rand(0.75, 1) * h],
-        [x + rand(0.35, 0.65) * w, y + rand(0, 0.25) * h],
-        [x + rand(0.75, 1) * w, y + rand(0.65, 1) * h],
-      ];
-    }
-    return { shape: "triangle", points };
-  }
-
-  return { shape: "rect", x, y, w, h };
-}
-
-state.cut = makeRandomCut();
 
 /* ---------- 사진 불러오기 & 그리기 ---------- */
 
@@ -227,7 +204,19 @@ function layoutPhoto() {
   canvas.height = Math.round(h * dpr);
   canvas.setAttribute("aria-label", PHOTOS[state.index].alt || `사진 ${state.index + 1}`);
   if (typeof relayoutPlaced === "function") relayoutPlaced();
+  positionSaveBtn(w, h, s);
   drawPhoto();
+}
+
+// 저장 버튼: 늘 사진 오른쪽 아래 옆에 붙어 있게
+function positionSaveBtn(w, h, s) {
+  const btn = $("saveBtn");
+  if (!btn) return;
+  const size = btn.offsetWidth || 20;
+  const left = Math.min(s.width - size, (s.width + w) / 2 + 10);
+  const top = (s.height + h) / 2 - size;
+  btn.style.left = `${left}px`;
+  btn.style.top = `${top}px`;
 }
 
 const base = document.createElement("canvas");
@@ -235,7 +224,7 @@ const bctx = base.getContext("2d");
 
 // 1단계: 원본 또는 픽셀화
 function drawPixelated(target, tctx) {
-  const img = state.images[state.index];
+  const img = getSource();
   const cw = target.width, ch = target.height;
   const v = state.pixel;
   tctx.clearRect(0, 0, cw, ch);
@@ -353,25 +342,165 @@ function drawHalftone() {
   ctx.globalCompositeOperation = "source-over";
 }
 
-function applyCut() {
-  if (!CUT_ENABLED || !state.cut) return;
-  const cw = canvas.width, ch = canvas.height;
-  ctx.save();
-  ctx.globalCompositeOperation = "destination-out";
-  ctx.fillStyle = "#000";
-  ctx.beginPath();
-  if (state.cut.shape === "rect") {
-    const { x, y, w, h } = state.cut;
-    ctx.rect(x * cw, y * ch, w * cw, h * ch);
-  } else if (state.cut.shape === "triangle") {
-    const [p0, p1, p2] = state.cut.points;
-    ctx.moveTo(p0[0] * cw, p0[1] * ch);
-    ctx.lineTo(p1[0] * cw, p1[1] * ch);
-    ctx.lineTo(p2[0] * cw, p2[1] * ch);
-    ctx.closePath();
+/* ---------- AI 단어 투명화 (마스크) ---------- */
+
+const maskCache = {};   // "사진번호|단어id" → { img, ok: true/false/null(불러오는 중), area: % }
+const maskKey = (i, id) => `${i}|${id}`;
+const photoStem = (i) => PHOTOS[i].src.split("/").pop().replace(/\.[^.]+$/, "");
+
+function loadMask(i, id) {
+  const key = maskKey(i, id);
+  if (maskCache[key]) return;
+  const entry = (maskCache[key] = { img: null, ok: null, area: null });
+  const img = new Image();
+  img.onload = () => {
+    entry.img = img;
+    entry.ok = true;
+    entry.area = measureArea(img);
+    onMaskReady(i);
+  };
+  img.onerror = () => { entry.ok = false; onMaskReady(i); };
+  img.src = `${MASK_DIR}/${encodeURIComponent(photoStem(i))}_${id}.png`;
+}
+
+// 마스크 중 투명하게 될 면적(%)을 작은 축소본으로 대략 계산
+function measureArea(img) {
+  try {
+    const s = 160 / Math.max(img.naturalWidth, img.naturalHeight);
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * s));
+    c.height = Math.max(1, Math.round(img.naturalHeight * s));
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(img, 0, 0, c.width, c.height);
+    const d = x.getImageData(0, 0, c.width, c.height).data;
+    let on = 0;
+    for (let p = 3; p < d.length; p += 4) if (d[p] > 127) on++;
+    return (on / (c.width * c.height)) * 100;
+  } catch (err) {
+    return null;   // file:// 에서는 계산 못 함 → 흐림 표시 안 함
   }
-  ctx.fill();
-  ctx.restore();
+}
+
+function loadMasksAround(i) {
+  const n = PHOTOS.length;
+  [i, (i + 1) % n, (i - 1 + n) % n].forEach((k) => state.words.forEach((w) => loadMask(k, w.id)));
+}
+
+function onMaskReady(i) {
+  if (i !== state.index) return;
+  updateChips();
+  animateMasks();
+}
+
+function targetAmt(id) {
+  const m = maskCache[maskKey(state.index, id)];
+  return state.active.has(id) && m && m.ok ? 1 : 0;
+}
+
+// 켜고 끌 때 0.3초 동안 부드럽게
+let maskAnimating = false;
+function animateMasks() {
+  if (maskAnimating) return;
+  maskAnimating = true;
+  let last = performance.now();
+  const tick = (t) => {
+    const step = Math.max(0, (t - last) / 300);
+    last = t;
+    let moving = false;
+    state.words.forEach(({ id }) => {
+      const cur = state.maskAmt[id] || 0;
+      const tgt = targetAmt(id);
+      if (cur === tgt) return;
+      state.maskAmt[id] = cur < tgt ? Math.min(tgt, cur + step) : Math.max(tgt, cur - step);
+      moving = true;
+    });
+    drawPhoto();
+    if (moving) requestAnimationFrame(tick);
+    else maskAnimating = false;
+  };
+  requestAnimationFrame(tick);
+}
+
+// 사진 + 켜진 단어 마스크로 지운 결과 (효과는 이 위에 걸림)
+const masked = document.createElement("canvas");
+const mctx = masked.getContext("2d");
+let maskedKey = "";
+function getSource() {
+  const img = state.images[state.index];
+  if (!img) return null;
+  const on = state.words
+    .map(({ id }) => ({ id, amt: state.maskAmt[id] || 0, m: maskCache[maskKey(state.index, id)] }))
+    .filter((o) => o.amt > 0.001 && o.m && o.m.ok);
+  if (!on.length) return img;
+  const key = state.index + ":" + on.map((o) => o.id + o.amt.toFixed(3)).join(",");
+  if (key === maskedKey && masked.width === img.width) return masked;
+  masked.width = img.width;
+  masked.height = img.height;
+  mctx.globalCompositeOperation = "source-over";
+  mctx.globalAlpha = 1;
+  mctx.clearRect(0, 0, masked.width, masked.height);
+  mctx.drawImage(img, 0, 0);
+  mctx.globalCompositeOperation = "destination-out";
+  on.forEach((o) => {
+    mctx.globalAlpha = o.amt;
+    mctx.drawImage(o.m.img, 0, 0, masked.width, masked.height);
+  });
+  mctx.globalAlpha = 1;
+  mctx.globalCompositeOperation = "source-over";
+  maskedKey = key;
+  return masked;
+}
+
+/* ---------- 단어 칩 (왼쪽 상단 입력란) ---------- */
+
+const chipEls = {};
+
+async function loadWords() {
+  try {
+    const res = await fetch(WORDS_URL, { cache: "no-cache" });
+    if (!res.ok) throw new Error(res.status);
+    const list = await res.json();
+    state.words = list.filter((w) => w && w.id && w.label);
+  } catch (err) {
+    state.words = FALLBACK_WORDS;
+  }
+  buildChips();
+  loadMasksAround(state.index);
+}
+
+function buildChips() {
+  const wrap = $("wordChips");
+  wrap.innerHTML = "";
+  state.words.forEach((w) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "word-chip";
+    b.textContent = w.label;
+    b.addEventListener("click", () => {
+      if (state.active.has(w.id)) state.active.delete(w.id);
+      else state.active.add(w.id);
+      updateChips();
+      animateMasks();
+    });
+    wrap.appendChild(b);
+    chipEls[w.id] = b;
+  });
+  updateChips();
+}
+
+function updateChips() {
+  state.words.forEach(({ id, label }) => {
+    const b = chipEls[id];
+    if (!b) return;
+    const m = maskCache[maskKey(state.index, id)];
+    const missing = m && m.ok === false;
+    const tiny = m && m.ok && m.area !== null && m.area < WORD_MIN_AREA;
+    b.setAttribute("aria-pressed", state.active.has(id) ? "true" : "false");
+    b.classList.toggle("is-dim", Boolean(missing || tiny));
+    b.title = missing
+      ? "이 사진은 아직 AI 마스크가 없어요"
+      : tiny ? `이 사진에서는 '${label}'을(를) 거의 찾지 못했어요` : "";
+  });
 }
 
 let drawQueued = false;
@@ -390,14 +519,7 @@ function drawPhoto() {
       drawPixelated(base, bctx);
       drawHalftone();
     }
-    applyCut();
   });
-}
-
-function rerollCut() {
-  if (!CUT_ENABLED) return;
-  state.cut = makeRandomCut();
-  drawPhoto();
 }
 
 function showPhoto(i) {
@@ -407,7 +529,9 @@ function showPhoto(i) {
   photoWrap.classList.add("is-fading");
   setTimeout(() => {
     state.index = next;
-    state.cut = makeRandomCut();
+    state.words.forEach(({ id }) => { state.maskAmt[id] = targetAmt(id); });
+    loadMasksAround(next);
+    updateChips();
     layoutPhoto();
     photoWrap.classList.remove("is-fading");
     updateDots();
@@ -490,21 +614,6 @@ Object.entries(sliders).forEach(([name, s]) => {
   s.el.addEventListener("keydown", (e) => {
     if (e.key === "ArrowRight" || e.key === "ArrowUp") { setValue(name, state[name] + 0.05); e.preventDefault(); e.stopPropagation(); }
     if (e.key === "ArrowLeft" || e.key === "ArrowDown") { setValue(name, state[name] - 0.05); e.preventDefault(); e.stopPropagation(); }
-  });
-});
-
-["knobA", "knobB"].forEach((id) => {
-  const knob = $(id);
-  if (!knob) return;
-  knob.setAttribute("role", "button");
-  knob.setAttribute("tabindex", "0");
-  knob.setAttribute("aria-label", "다른 모양으로 다시 자르기");
-  knob.addEventListener("click", rerollCut);
-  knob.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      rerollCut();
-    }
   });
 });
 
@@ -650,9 +759,209 @@ function relayoutPlaced() {
   });
 }
 
+/* ---------- 지금 화면 저장 → 왼쪽에 쌓기 ---------- */
+
+const saveBtn = $("saveBtn");
+const snapStack = $("snapStack");
+const snapModal = $("snapModal");
+const textureImgs = {};
+PAPERS.forEach((p) => {
+  if (p.texture && !textureImgs[p.texture]) {
+    const im = new Image();
+    im.src = p.texture;
+    textureImgs[p.texture] = im;
+  }
+});
+
+// 브라우저 안 저장소(IndexedDB) — 같은 브라우저로 다시 와도 남아 있고, 다른 방문자에게는 안 보임
+const snapDB = {
+  db: null,
+  async open() {
+    if (this.db || !("indexedDB" in window)) return this.db;
+    this.db = await new Promise((resolve) => {
+      const req = indexedDB.open("signal-paper", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("snaps", { keyPath: "id", autoIncrement: true });
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    });
+    return this.db;
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      const tx = db.transaction("snaps", mode);
+      const req = fn(tx.objectStore("snaps"));
+      tx.oncomplete = () => resolve(req ? req.result : null);
+      tx.onerror = () => resolve(null);
+    });
+  },
+  all() { return this.run("readonly", (s) => s.getAll()); },
+  add(rec) { return this.run("readwrite", (s) => s.add(rec)); },
+  remove(id) { return this.run("readwrite", (s) => s.delete(id)); },
+};
+
+function pad(n) { return String(n).padStart(2, "0"); }
+function snapName(d = new Date()) {
+  return `snapshot-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.png`;
+}
+
+// 보이는 그대로 합성: 바탕 → 놓인 색지(쌓인 순서대로) → 효과가 걸린 사진
+function composeSnapshot() {
+  const s = stage.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const c = document.createElement("canvas");
+  c.width = Math.round(s.width * dpr);
+  c.height = Math.round(s.height * dpr);
+  const x = c.getContext("2d");
+  x.fillStyle = "#f4f4f2";
+  x.fillRect(0, 0, c.width, c.height);
+
+  const papers = [...placed.entries()].sort(
+    (a, b) => (Number(a[0].style.zIndex) || 0) - (Number(b[0].style.zIndex) || 0)
+  );
+  papers.forEach(([el, p]) => {
+    const r = el.getBoundingClientRect();
+    const px = (r.left - s.left) * dpr, py = (r.top - s.top) * dpr;
+    const pw = r.width * dpr, ph = r.height * dpr;
+    const cfg = PAPERS[p.cfgIndex];
+    if (cfg.color) {
+      x.fillStyle = cfg.color;
+      x.fillRect(px, py, pw, ph);
+    }
+    const tex = cfg.texture && textureImgs[cfg.texture];
+    if (tex && tex.naturalWidth) {
+      // background-size: cover 와 같은 방식
+      const sc = Math.max(pw / tex.naturalWidth, ph / tex.naturalHeight);
+      const tw = tex.naturalWidth * sc, th = tex.naturalHeight * sc;
+      x.save();
+      x.beginPath();
+      x.rect(px, py, pw, ph);
+      x.clip();
+      x.drawImage(tex, px + (pw - tw) / 2, py + (ph - th) / 2, tw, th);
+      x.restore();
+    }
+  });
+
+  const pr = photoWrap.getBoundingClientRect();
+  x.drawImage(canvas, (pr.left - s.left) * dpr, (pr.top - s.top) * dpr, pr.width * dpr, pr.height * dpr);
+  return c;
+}
+
+async function takeSnapshot() {
+  if (!state.images[state.index]) return;
+  saveBtn.classList.add("is-pressed");
+  setTimeout(() => saveBtn.classList.remove("is-pressed"), 140);
+  const flash = $("flashOverlay");
+  if (flash && flash.animate) flash.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 150, easing: "ease-out" });
+
+  let blob;
+  try {
+    blob = await new Promise((res) => composeSnapshot().toBlob(res, "image/png"));
+  } catch (err) {
+    console.warn("화면을 저장하지 못했어요. 로컬 서버나 배포된 주소에서 열어 주세요.", err);
+    return;
+  }
+  if (!blob) return;
+  const rec = { name: snapName(), blob, time: Date.now() };
+  const id = await snapDB.add(rec);
+  rec.id = id ?? `mem-${rec.time}`;
+  rec.url = URL.createObjectURL(blob);
+  state.snaps.unshift(rec);
+
+  // 최대 개수를 넘으면 가장 오래된 것부터 빼기
+  while (state.snaps.length > SNAP_LIMIT) {
+    const old = state.snaps.pop();
+    URL.revokeObjectURL(old.url);
+    if (typeof old.id === "number") snapDB.remove(old.id);
+  }
+  renderSnaps();
+}
+
+const isMobile = () => window.matchMedia("(max-width: 820px)").matches;
+
+function renderSnaps() {
+  snapStack.innerHTML = "";
+  const n = state.snaps.length;
+  state.snaps.forEach((rec, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "snap-thumb";
+    b.setAttribute("aria-label", `저장한 화면 ${n - i}번 보기`);
+    const r = ((((rec.time / 1000) | 0) * 37) % 9 - 4) * 0.22;   // ±1도 안쪽으로 살짝 기울게
+    b.style.setProperty("--r", `${r}deg`);
+    b.style.transform = `rotate(${r}deg)`;
+    b.style.zIndex = n - i;                // 새것이 맨 위
+    if (isMobile()) {
+      b.style.left = `${i * 14}px`;
+      b.style.top = "";
+    } else {
+      b.style.left = `${((i * 53) % 5 - 2) * 2}px`;
+      b.style.top = `${i * 16}px`;         // 아래 것들은 가장자리만 보이게
+    }
+    const im = document.createElement("img");
+    im.src = rec.url;
+    im.alt = "";
+    b.appendChild(im);
+    b.addEventListener("click", () => openSnap(rec, b));
+    snapStack.appendChild(b);
+  });
+}
+
+let openRec = null, returnFocus = null;
+function openSnap(rec, from) {
+  openRec = rec;
+  returnFocus = from || null;
+  $("snapModalImg").src = rec.url;
+  $("snapModalName").textContent = rec.name;
+  snapModal.hidden = false;
+  $("snapCloseBtn").focus();
+}
+function closeSnap() {
+  snapModal.hidden = true;
+  openRec = null;
+  if (returnFocus && document.body.contains(returnFocus)) returnFocus.focus();
+}
+
+$("snapDownloadBtn").addEventListener("click", () => {
+  if (!openRec) return;
+  const a = document.createElement("a");
+  a.href = openRec.url;
+  a.download = openRec.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+});
+$("snapDeleteBtn").addEventListener("click", async () => {
+  if (!openRec) return;
+  const rec = openRec;
+  state.snaps = state.snaps.filter((s) => s !== rec);
+  if (typeof rec.id === "number") await snapDB.remove(rec.id);
+  URL.revokeObjectURL(rec.url);
+  returnFocus = null;
+  closeSnap();
+  renderSnaps();
+});
+$("snapCloseBtn").addEventListener("click", closeSnap);
+snapModal.addEventListener("click", (e) => { if (e.target === snapModal) closeSnap(); });
+saveBtn.addEventListener("click", takeSnapshot);
+
+async function loadSnaps() {
+  const list = (await snapDB.all()) || [];
+  list.sort((a, b) => b.time - a.time);
+  state.snaps = list.slice(0, SNAP_LIMIT).map((r) => ({ ...r, url: URL.createObjectURL(r.blob) }));
+  renderSnaps();
+}
+
 /* ---------- 키보드 단축키 ---------- */
 
 window.addEventListener("keydown", (e) => {
+  if (!snapModal.hidden) {
+    if (e.key === "Escape") closeSnap();
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "s" || e.key === "S") { takeSnapshot(); return; }
   if (e.target.getAttribute && e.target.getAttribute("role") === "slider") return;
   if (e.key === "ArrowLeft") showPhoto(state.index - 1);
   else if (e.key === "ArrowRight") showPhoto(state.index + 1);
@@ -660,7 +969,6 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "ArrowDown") { setPixel(state.pixel - 0.05); e.preventDefault(); }
   else if (e.key === "]") setHalftone(state.halftone + 0.05);
   else if (e.key === "[") setHalftone(state.halftone - 0.05);
-  else if (!e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "r" || e.key === "R" || e.code === "KeyR")) rerollCut();
   else if (/^[1-7]$/.test(e.key) && Number(e.key) <= PHOTOS.length) showPhoto(Number(e.key) - 1);
 });
 
@@ -668,6 +976,8 @@ window.addEventListener("keydown", (e) => {
 
 buildBoard();
 buildStack();
+loadWords();
+loadSnaps();
 updateDots();
 layoutPhoto();
 setPixel(0);
@@ -680,6 +990,7 @@ window.addEventListener("resize", () => {
     layoutPhoto();
     layoutStack();
     relayoutPlaced();
+    renderSnaps();
     setPixel(state.pixel);
     setHalftone(state.halftone);
   }, 60);

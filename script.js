@@ -72,9 +72,12 @@ const SNAP_LIMIT = 20;
 
 // 장소의 시간: 지금 스톡홀름에 해가 떠 있는 동안만 색지가 색을 띱니다.
 const PLACE = { name: "스톡홀름", lat: 59.3293, lon: 18.0686, timeZone: "Europe/Stockholm" };
-// 해의 높이(도)가 이 사이일 때 회색 → 색으로 서서히 바뀜 (해 뜨기 직전 ~ 막 뜬 뒤)
-const SUN_GRAY_BELOW = -4;
-const SUN_COLOR_ABOVE = 2;
+// 해의 높이(도)에 따라 색지가 그림자 지듯 어두워짐 (색은 그대로, 밝기만)
+// SUN_DARK_BELOW 아래 = 가장 어둡게, SUN_BRIGHT_ABOVE 위 = 원래 밝기, 그 사이는 서서히
+const SUN_DARK_BELOW = -10;
+const SUN_BRIGHT_ABOVE = 5;
+// 가장 어두울 때의 밝기 (0 = 완전한 검정, 1 = 원래 밝기)
+const SUN_DARKEST = 0.1;
 // 발표·전시 때 시간을 고정하고 싶으면 주소 뒤에 ?stockholm=12:00 처럼 붙이세요 (그곳 시각 기준)
 
 // 타인의 흔적: 모든 방문자의 자국을 한곳(Supabase 무료 데이터베이스)에 모읍니다.
@@ -839,9 +842,10 @@ let sunTimer = null;
 function updateSun() {
   const { date, fixed } = placeNow();
   const alt = sunAltitude(date, PLACE.lat, PLACE.lon);
-  const color = Math.min(1, Math.max(0, (alt - SUN_GRAY_BELOW) / (SUN_COLOR_ABOVE - SUN_GRAY_BELOW)));
-  document.documentElement.style.setProperty("--sun", color.toFixed(3));
-  state.sun = color;
+  const t = Math.min(1, Math.max(0, (alt - SUN_DARK_BELOW) / (SUN_BRIGHT_ABOVE - SUN_DARK_BELOW)));
+  const light = SUN_DARKEST + (1 - SUN_DARKEST) * t * t * (3 - 2 * t);   // 부드럽게 (smoothstep)
+  document.documentElement.style.setProperty("--light", light.toFixed(3));
+  state.light = light;
 
   // 윗줄: 스톡홀름 시각, 아랫줄: 서울 시각 (숫자만)
   const el = $("sunStatus");
@@ -1088,9 +1092,9 @@ function composeSnapshot() {
   x.fillStyle = "#f4f4f2";
   x.fillRect(0, 0, c.width, c.height);
 
-  // 지금 스톡홀름의 해에 따라 색지·자국도 회색으로 (화면과 같게)
-  const gray = 1 - (state.sun ?? 1);
-  const sunFilter = gray > 0.001 ? `grayscale(${gray}) brightness(${1 - 0.18 * gray})` : "none";
+  // 지금 스톡홀름의 해에 따라 색지·자국도 어둡게 (화면과 같게, 밝기만)
+  const light = state.light ?? 1;
+  const sunFilter = light < 0.999 ? `brightness(${light})` : "none";
   if ("filter" in x) x.filter = sunFilter;
   paintTraces(x, dpr);
 

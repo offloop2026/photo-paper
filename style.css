@@ -550,11 +550,11 @@ button { font: inherit; color: inherit; }
   pointer-events: none;
 }
 
-/* 장소의 시간: 스톡홀름에 해가 없으면 색지·자국이 회색으로 가라앉음 (--sun: 0 회색 ~ 1 색) */
+/* 장소의 시간: 스톡홀름의 해가 낮아질수록 색지·자국이 그림자 지듯 어두워짐 (--light: 밝기) */
 .paper,
 .trace-layer {
-  filter: grayscale(calc(1 - var(--sun, 1))) brightness(calc(1 - 0.18 * (1 - var(--sun, 1))));
-  transition: filter 1.2s ease;
+  filter: brightness(var(--light, 1));
+  transition: filter 3s ease;
 }
 .sun-status {
   display: flex;

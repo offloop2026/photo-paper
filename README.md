@@ -53,6 +53,42 @@
 - 썸네일을 누르면 크게 보기 → 다운로드 / 지우기. 최대 20장(`SNAP_LIMIT`).
 - 저장본은 방문자 각자의 브라우저에만 남습니다 (다른 사람에게는 안 보임).
 
+## 장소의 시간 (스톡홀름의 해)
+- 사이트는 지금 **스톡홀름에 해가 떠 있는지**를 계산해서, 해가 없는 동안에는 색지와 자국이 회색으로 가라앉고 해가 떠 있는 몇 시간 동안만 색을 띱니다. 해 뜨기 직전부터 서서히 색이 돌아옵니다.
+- 왼쪽 위 단어 칸 아래에 그곳의 시각과 다음 해돋이·해넘이 시각(여기 시각 포함)이 표시됩니다.
+- 12월 스톡홀름의 낮은 약 6시간이라, 서울 기준 대략 **오후 4시 반 ~ 밤 11시**에만 색이 보입니다.
+- **발표·전시 때 시간 고정:** 주소 뒤에 `?stockholm=12:00`을 붙이면 그곳 시각을 정오로 고정합니다.
+  예) `https://offloop2026.github.io/photo-paper/?stockholm=12:00`
+- 장소·기준은 `script.js`의 `PLACE`, `SUN_GRAY_BELOW`, `SUN_COLOR_ABOVE`에서 바꿉니다. (해 시각은 근사 계산이라 실제와 몇 분 차이 날 수 있음)
+
+## 타인의 흔적 (공용 흔적 켜기)
+모든 방문자가 남긴 자국을 같은 사진 위에 함께 쌓으려면 무료 데이터베이스(Supabase)를 한 번 연결해야 합니다. 연결 전에는 자국이 각자의 화면에만 남습니다.
+
+1. https://supabase.com 에서 가입 → **New project** (이름 아무거나, 지역은 Northeast Asia (Seoul) 추천, 비밀번호는 아무거나 저장)
+2. 왼쪽 메뉴 **SQL Editor** → 아래를 붙여 넣고 **Run**
+   ```sql
+   create table traces (
+     id bigint generated always as identity primary key,
+     created_at timestamptz default now(),
+     photo text not null check (char_length(photo) <= 60),
+     x real not null check (x between -3 and 3),
+     y real not null check (y between -3 and 3),
+     w real not null check (w between 0 and 4),
+     h real not null check (h between 0 and 4),
+     color text not null check (color ~ '^#[0-9a-fA-F]{6}$')
+   );
+   alter table traces enable row level security;
+   create policy "누구나 읽기" on traces for select using (true);
+   create policy "누구나 남기기" on traces for insert with check (true);
+   ```
+3. **Project Settings → API** 에서 `Project URL`과 `anon public` 키를 복사해 `script.js`의 `SHARED`에 넣기
+   ```js
+   const SHARED = { url: "https://xxxx.supabase.co", key: "eyJ...", table: "traces", limit: 400, every: 20 };
+   ```
+4. 커밋하고 푸시. 이제 누가 색지를 옮기면 그 자국이 모든 방문자 화면에 20초 안에 나타납니다.
+- 자국은 사진마다 따로 쌓이고, 다른 사람의 자국은 조금 더 옅게 보입니다.
+- anon 키는 공개돼도 되는 키입니다(위 규칙상 읽기·추가만 가능, 수정·삭제 불가). 자국을 지우고 싶으면 Supabase의 **Table Editor**에서 직접 지우세요.
+
 ## 누구나 접속하게 공개하기
 안티그라비티 에이전트에게 예를 들어 이렇게 요청하면 됩니다:
 > 이 폴더를 GitHub 저장소로 만들고 GitHub Pages로 배포해 줘.

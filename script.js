@@ -70,6 +70,23 @@ const FALLBACK_WORDS = [
 // 저장 버튼으로 모아 둘 화면 최대 개수 (넘으면 오래된 것부터 빠짐)
 const SNAP_LIMIT = 20;
 
+// 장소의 시간: 지금 스톡홀름에 해가 떠 있는 동안만 색지가 색을 띱니다.
+const PLACE = { name: "스톡홀름", lat: 59.3293, lon: 18.0686, timeZone: "Europe/Stockholm" };
+// 해의 높이(도)가 이 사이일 때 회색 → 색으로 서서히 바뀜 (해 뜨기 직전 ~ 막 뜬 뒤)
+const SUN_GRAY_BELOW = -4;
+const SUN_COLOR_ABOVE = 2;
+// 발표·전시 때 시간을 고정하고 싶으면 주소 뒤에 ?stockholm=12:00 처럼 붙이세요 (그곳 시각 기준)
+
+// 타인의 흔적: 모든 방문자의 자국을 한곳(Supabase 무료 데이터베이스)에 모읍니다.
+// 비워 두면 각자의 브라우저에만 남습니다. README의 "공용 흔적 켜기"를 따라 채우세요.
+const SHARED = {
+  url: "",      // 예: "https://abcdefgh.supabase.co"
+  key: "",      // Project API keys의 anon public 키
+  table: "traces",
+  limit: 400,   // 사진마다 불러올 최근 자국 수
+  every: 20,    // 몇 초마다 새 자국을 불러올지
+};
+
 /* ===================================================== */
 
 const $ = (id) => document.getElementById(id);
@@ -205,6 +222,7 @@ function layoutPhoto() {
   canvas.setAttribute("aria-label", PHOTOS[state.index].alt || `사진 ${state.index + 1}`);
   if (typeof relayoutPlaced === "function") relayoutPlaced();
   positionSaveBtn(w, h, s);
+  if (typeof drawTraces === "function") drawTraces();
   drawPhoto();
 }
 
@@ -531,6 +549,7 @@ function showPhoto(i) {
     state.index = next;
     state.words.forEach(({ id }) => { state.maskAmt[id] = targetAmt(id); });
     loadMasksAround(next);
+    loadSharedTraces(photoStem(next));
     updateChips();
     layoutPhoto();
     photoWrap.classList.remove("is-fading");
@@ -633,22 +652,36 @@ const TRACE_SOFT = 0.12;
 let traceLevel = 0.5;
 const traceGain = () => Math.pow(traceLevel / 0.5, 1.6);
 
-const traces = [];   // { x, y, w, h: 스테이지 대비 비율, cfgIndex }
+// 자국은 사진마다 따로, 사진 크기 대비 좌표로 기억 (기기 화면 크기가 달라도 같은 자리)
+const traces = [];          // 내가 남긴 자국 { photo, x, y, w, h, color }
+const sharedTraces = {};    // 다른 사람들의 자국: 사진 이름 → 배열
 const traceCanvas = document.createElement("canvas");
 traceCanvas.className = "trace-layer";
 traceCanvas.setAttribute("aria-hidden", "true");
 paperLayer.appendChild(traceCanvas);
 const tctx2 = traceCanvas.getContext("2d");
 
-function addTrace(el, cfgIndex) {
+function photoRectInStage() {
   const s = stage.getBoundingClientRect();
+  const p = photoWrap.getBoundingClientRect();
+  return { s, left: p.left - s.left, top: p.top - s.top, width: p.width, height: p.height };
+}
+
+function addTrace(el, cfgIndex) {
+  const pr = photoRectInStage();
   const r = el.getBoundingClientRect();
-  if (!s.width || !r.width) return;
-  traces.push({
-    x: (r.left - s.left) / s.width, y: (r.top - s.top) / s.height,
-    w: r.width / s.width, h: r.height / s.height, cfgIndex,
-  });
+  if (!pr.width || !r.width) return;
+  const t = {
+    photo: photoStem(state.index),
+    x: (r.left - pr.s.left - pr.left) / pr.width,
+    y: (r.top - pr.s.top - pr.top) / pr.height,
+    w: r.width / pr.width,
+    h: r.height / pr.height,
+    color: traceColor(PAPERS[cfgIndex]),
+  };
+  traces.push(t);
   drawTraces();
+  sendSharedTrace(t);
 }
 
 function traceColor(cfg) {
@@ -688,14 +721,26 @@ function softRect(x, px, py, pw, ph, soft, color, alpha) {
   x.fillStyle = rad(ix + iw, iy + ih);    x.fillRect(ix + iw, iy + ih, s, s);
 }
 
-function paintTraces(x, W, H, ox = 0, oy = 0) {
+// scale: CSS 픽셀 → 그릴 캔버스 픽셀 비율
+function paintTraces(x, scale) {
   const alpha = Math.min(1, TRACE_FILL * traceGain());
   if (alpha <= 0.001) return;
-  traces.forEach((t) => {
-    const px = ox + t.x * W, py = oy + t.y * H, pw = t.w * W, ph = t.h * H;
+  const pr = photoRectInStage();
+  const stem = photoStem(state.index);
+  const mine = traces.filter((t) => t.photo === stem);
+  const others = sharedTraces[stem] || [];
+  // 다른 사람들의 자국은 조금 더 옅게, 많이 쌓일수록 하나하나는 더 옅게
+  const otherAlpha = alpha * 0.7 / Math.max(1, Math.sqrt(others.length / 25));
+  const paint = (t, a) => {
+    const px = (pr.left + t.x * pr.width) * scale;
+    const py = (pr.top + t.y * pr.height) * scale;
+    const pw = t.w * pr.width * scale, ph = t.h * pr.height * scale;
+    if (!(pw > 1 && ph > 1)) return;
     const soft = Math.max(2, Math.min(pw, ph) * TRACE_SOFT);
-    softRect(x, px, py, pw, ph, soft, traceColor(PAPERS[t.cfgIndex]), alpha);
-  });
+    softRect(x, px, py, pw, ph, soft, t.color, a);
+  };
+  others.forEach((t) => paint(t, otherAlpha));
+  mine.forEach((t) => paint(t, alpha));
 }
 
 function drawTraces() {
@@ -704,7 +749,113 @@ function drawTraces() {
   traceCanvas.width = Math.round(W * dpr);
   traceCanvas.height = Math.round(H * dpr);
   tctx2.clearRect(0, 0, traceCanvas.width, traceCanvas.height);
-  paintTraces(tctx2, traceCanvas.width, traceCanvas.height);
+  paintTraces(tctx2, dpr);
+}
+
+/* ---------- 타인의 흔적 (공용 데이터베이스) ---------- */
+
+const sharedOn = () => Boolean(SHARED.url && SHARED.key);
+const myTraceIds = new Set();
+const sharedHeaders = () => ({
+  apikey: SHARED.key,
+  Authorization: `Bearer ${SHARED.key}`,
+  "Content-Type": "application/json",
+});
+
+async function sendSharedTrace(t) {
+  if (!sharedOn()) return;
+  try {
+    const res = await fetch(`${SHARED.url}/rest/v1/${SHARED.table}`, {
+      method: "POST",
+      headers: { ...sharedHeaders(), Prefer: "return=representation" },
+      body: JSON.stringify({
+        photo: t.photo,
+        x: +t.x.toFixed(4), y: +t.y.toFixed(4), w: +t.w.toFixed(4), h: +t.h.toFixed(4),
+        color: t.color,
+      }),
+    });
+    if (res.ok) (await res.json()).forEach((row) => myTraceIds.add(row.id));
+  } catch (err) { /* 연결이 안 되면 내 화면에만 남김 */ }
+}
+
+async function loadSharedTraces(stem = photoStem(state.index)) {
+  if (!sharedOn()) return;
+  try {
+    const q = `photo=eq.${encodeURIComponent(stem)}&select=id,x,y,w,h,color&order=id.desc&limit=${SHARED.limit}`;
+    const res = await fetch(`${SHARED.url}/rest/v1/${SHARED.table}?${q}`, { headers: sharedHeaders() });
+    if (!res.ok) return;
+    const rows = await res.json();
+    sharedTraces[stem] = rows.filter((r) => !myTraceIds.has(r.id) && /^#[0-9a-f]{6}$/i.test(r.color)).reverse();
+    if (stem === photoStem(state.index)) drawTraces();
+  } catch (err) { /* 다음 차례에 다시 시도 */ }
+}
+
+if (sharedOn()) setInterval(() => { if (!document.hidden) loadSharedTraces(); }, SHARED.every * 1000);
+
+/* ---------- 장소의 시간: 스톡홀름의 해 ---------- */
+
+// 해의 높이(도). 천문 계산 근사식 — 오차 0.1도 안팎
+function sunAltitude(date, lat, lon) {
+  const rad = Math.PI / 180;
+  const n = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+  const L = (280.46 + 0.9856474 * n) % 360;
+  const g = ((357.528 + 0.9856003 * n) % 360) * rad;
+  const lam = (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
+  const eps = (23.439 - 0.0000004 * n) * rad;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+  const gmst = (18.697374558 + 24.06570982441908 * n) % 24;
+  const ha = (gmst * 15 + lon) * rad - ra;
+  return Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(ha)) / rad;
+}
+
+// 다음 해돋이/해넘이 시각 찾기 (2분 간격으로 36시간 안에서)
+function nextSunEvent(from, rising) {
+  let prev = sunAltitude(from, PLACE.lat, PLACE.lon);
+  for (let m = 2; m <= 36 * 60; m += 2) {
+    const t = new Date(from.getTime() + m * 60000);
+    const alt = sunAltitude(t, PLACE.lat, PLACE.lon);
+    if (rising ? prev < -0.833 && alt >= -0.833 : prev >= -0.833 && alt < -0.833) return t;
+    prev = alt;
+  }
+  return null;
+}
+
+const fmtTime = (d, tz) => d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz });
+
+// ?stockholm=12:00 → 오늘 그곳 시각 12:00으로 고정 (발표·전시용)
+function placeNow() {
+  const fixed = new URLSearchParams(location.search).get("stockholm");
+  const now = new Date();
+  const m = fixed && fixed.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return { date: now, fixed: false };
+  // 그곳의 '지금 시각'과 원하는 시각의 차이만큼 옮김
+  const [hh, mm] = fmtTime(now, PLACE.timeZone).split(":").map(Number);
+  const diff = ((+m[1] * 60 + +m[2]) - (hh * 60 + mm)) * 60000;
+  return { date: new Date(now.getTime() + diff), fixed: true };
+}
+
+let sunTimer = null;
+function updateSun() {
+  const { date, fixed } = placeNow();
+  const alt = sunAltitude(date, PLACE.lat, PLACE.lon);
+  const color = Math.min(1, Math.max(0, (alt - SUN_GRAY_BELOW) / (SUN_COLOR_ABOVE - SUN_GRAY_BELOW)));
+  document.documentElement.style.setProperty("--sun", color.toFixed(3));
+  state.sun = color;
+
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const el = $("sunStatus");
+  if (el) {
+    const up = alt >= -0.833;
+    const next = nextSunEvent(date, !up);
+    const nextTxt = next
+      ? `${up ? "해넘이" : "해돋이"} ${fmtTime(next, PLACE.timeZone)}` +
+        (fixed ? "" : ` (여기 ${fmtTime(next, here)})`)
+      : "";
+    el.textContent = `${PLACE.name} ${fmtTime(date, PLACE.timeZone)} · ${up ? "해가 떠 있어요" : "해가 없어요"} · ${nextTxt}`;
+    el.classList.toggle("is-day", up);
+  }
+  drawTraces();
 }
 
 function paintPaper(el, cfg) {
@@ -937,7 +1088,11 @@ function composeSnapshot() {
   x.fillStyle = "#f4f4f2";
   x.fillRect(0, 0, c.width, c.height);
 
-  paintTraces(x, c.width, c.height);
+  // 지금 스톡홀름의 해에 따라 색지·자국도 회색으로 (화면과 같게)
+  const gray = 1 - (state.sun ?? 1);
+  const sunFilter = gray > 0.001 ? `grayscale(${gray}) brightness(${1 - 0.18 * gray})` : "none";
+  if ("filter" in x) x.filter = sunFilter;
+  paintTraces(x, dpr);
 
   const papers = [...placed.entries()].sort(
     (a, b) => (Number(a[0].style.zIndex) || 0) - (Number(b[0].style.zIndex) || 0)
@@ -965,6 +1120,7 @@ function composeSnapshot() {
     }
   });
 
+  if ("filter" in x) x.filter = "none";
   const pr = photoWrap.getBoundingClientRect();
   x.drawImage(canvas, (pr.left - s.left) * dpr, (pr.top - s.top) * dpr, pr.width * dpr, pr.height * dpr);
   return c;
@@ -1105,6 +1261,9 @@ layoutPhoto();
 setPixel(0);
 setHalftone(0);
 setTraceLevel(traceLevel);
+updateSun();
+setInterval(updateSun, 30000);
+loadSharedTraces();
 
 let resizeTimer;
 window.addEventListener("resize", () => {

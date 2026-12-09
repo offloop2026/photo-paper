@@ -570,7 +570,7 @@ function updateDots() {
 
 const sliders = {
   pixel: { el: $("sliderPixel"), slot: $("slotPixel"), knob: "knobA" },
-  halftone: { el: $("sliderHalftone"), slot: $("slotHalftone"), knob: "knobB" },
+  halftone: { el: $("sliderHalftone"), slot: $("slotHalftone"), knob: null },
 };
 
 function setValue(name, v) {
@@ -579,7 +579,7 @@ function setValue(name, v) {
   const travel = s.slot.clientWidth - s.el.offsetWidth;
   s.el.style.transform = `translateX(${state[name] * travel}px)`;
   s.el.setAttribute("aria-valuenow", Math.round(state[name] * 100));
-  $(s.knob).style.transform = `rotate(${state[name] * 270 - 135}deg)`;   // 노브도 같이 돈다
+  if (s.knob) $(s.knob).style.transform = `rotate(${state[name] * 270 - 135}deg)`;   // 노브도 같이 돈다
   drawPhoto();
 }
 const setPixel = (v) => setValue("pixel", v);
@@ -628,6 +628,9 @@ let zTop = 1;
 // 자국의 진하기 (0~1). 여러 번 겹칠수록 진해짐
 const TRACE_FILL = 0.10;
 const TRACE_EDGE = 0.22;
+// '흔적 보기' 노브(둥근 노브 오른쪽): 0 = 자국 안 보임, 0.5 = 기본, 1 = 가장 진하게
+let traceLevel = 0.5;
+const traceGain = () => Math.pow(traceLevel / 0.5, 1.6);
 
 const traces = [];   // { x, y, w, h: 스테이지 대비 비율, cfgIndex }
 const traceCanvas = document.createElement("canvas");
@@ -655,10 +658,10 @@ function paintTraces(x, W, H, ox = 0, oy = 0) {
   traces.forEach((t) => {
     const c = traceColor(PAPERS[t.cfgIndex]);
     const px = ox + t.x * W, py = oy + t.y * H, pw = t.w * W, ph = t.h * H;
-    x.globalAlpha = TRACE_FILL;
+    x.globalAlpha = Math.min(1, TRACE_FILL * traceGain());
     x.fillStyle = c;
     x.fillRect(px, py, pw, ph);
-    x.globalAlpha = TRACE_EDGE;
+    x.globalAlpha = Math.min(1, TRACE_EDGE * traceGain());
     x.strokeStyle = c;
     x.lineWidth = Math.max(1, W / 900);
     x.strokeRect(px, py, pw, ph);
@@ -814,6 +817,38 @@ function relayoutPlaced() {
     el.style.top = `${p.y * sh - h / 2}px`;
   });
 }
+
+/* ---------- '흔적 보기' 노브: 돌리면 자국이 진해지거나 옅어짐 ---------- */
+
+const traceKnob = $("knobB");
+function setTraceLevel(v) {
+  traceLevel = Math.min(1, Math.max(0, v));
+  traceKnob.style.transform = `rotate(${traceLevel * 270 - 135}deg)`;
+  traceKnob.setAttribute("aria-valuenow", Math.round(traceLevel * 100));
+  drawTraces();
+}
+(() => {
+  let startX = 0, startY = 0, startV = 0, turning = false;
+  traceKnob.addEventListener("pointerdown", (e) => {
+    turning = true;
+    startX = e.clientX; startY = e.clientY; startV = traceLevel;
+    traceKnob.setPointerCapture(e.pointerId);
+    traceKnob.classList.add("is-turning");
+    e.preventDefault();
+  });
+  traceKnob.addEventListener("pointermove", (e) => {
+    // 위·오른쪽으로 끌면 진하게, 아래·왼쪽으로 끌면 옅게
+    if (turning) setTraceLevel(startV + ((e.clientX - startX) - (e.clientY - startY)) / 160);
+  });
+  const end = () => { turning = false; traceKnob.classList.remove("is-turning"); };
+  traceKnob.addEventListener("pointerup", end);
+  traceKnob.addEventListener("pointercancel", end);
+  traceKnob.addEventListener("wheel", (e) => { setTraceLevel(traceLevel - Math.sign(e.deltaY) * 0.05); e.preventDefault(); }, { passive: false });
+  traceKnob.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") { setTraceLevel(traceLevel + 0.05); e.preventDefault(); e.stopPropagation(); }
+    if (e.key === "ArrowLeft" || e.key === "ArrowDown") { setTraceLevel(traceLevel - 0.05); e.preventDefault(); e.stopPropagation(); }
+  });
+})();
 
 /* ---------- 지금 화면 저장 → 왼쪽에 쌓기 ---------- */
 
@@ -1040,6 +1075,7 @@ updateDots();
 layoutPhoto();
 setPixel(0);
 setHalftone(0);
+setTraceLevel(traceLevel);
 
 let resizeTimer;
 window.addEventListener("resize", () => {

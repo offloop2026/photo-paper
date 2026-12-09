@@ -536,3 +536,16 @@ button { font: inherit; color: inherit; }
   pointer-events: none;
   z-index: 0;
 }
+
+/* '흔적 보기' 노브 */
+.knob--trace { cursor: grab; touch-action: none; outline: none; }
+.knob--trace.is-turning { cursor: grabbing; }
+.knob--trace:focus-visible { outline: 1px dashed var(--ink); outline-offset: 2px; }
+.knob--trace::before {               /* 노브 둘레의 아주 작은 눈금 (진하기 범위) */
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px dashed rgba(43, 48, 52, 0.25);
+  pointer-events: none;
+}

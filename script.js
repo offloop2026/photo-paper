@@ -662,24 +662,40 @@ function hexToRgba(hex, a) {
 }
 
 // 테두리 선 없이, 가장자리가 그라데이션으로 옅어지는 자국
-// (그림자 번짐을 이용해 모든 브라우저에서 같은 모양으로 그림)
+// (가운데는 꽉 채우고, 네 변은 직선 그라데이션, 네 모서리는 원형 그라데이션 — 모든 브라우저에서 같게 그려짐)
+function softRect(x, px, py, pw, ph, soft, color, alpha) {
+  const s = Math.max(1, Math.min(soft, pw / 2, ph / 2));
+  const on = hexToRgba(color, alpha), off = hexToRgba(color, 0);
+  const lin = (x0, y0, x1, y1) => {
+    const g = x.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, off); g.addColorStop(1, on);
+    return g;
+  };
+  const rad = (cx, cy) => {
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, s);
+    g.addColorStop(0, on); g.addColorStop(1, off);
+    return g;
+  };
+  const ix = px + s, iy = py + s, iw = pw - 2 * s, ih = ph - 2 * s;
+  x.fillStyle = on;                       x.fillRect(ix, iy, iw, ih);          // 가운데
+  x.fillStyle = lin(0, py, 0, iy);        x.fillRect(ix, py, iw, s);           // 위
+  x.fillStyle = lin(0, py + ph, 0, iy + ih); x.fillRect(ix, iy + ih, iw, s);   // 아래
+  x.fillStyle = lin(px, 0, ix, 0);        x.fillRect(px, iy, s, ih);           // 왼쪽
+  x.fillStyle = lin(px + pw, 0, ix + iw, 0); x.fillRect(ix + iw, iy, s, ih);   // 오른쪽
+  x.fillStyle = rad(ix, iy);              x.fillRect(px, py, s, s);            // 모서리 4곳
+  x.fillStyle = rad(ix + iw, iy);         x.fillRect(ix + iw, py, s, s);
+  x.fillStyle = rad(ix, iy + ih);         x.fillRect(px, iy + ih, s, s);
+  x.fillStyle = rad(ix + iw, iy + ih);    x.fillRect(ix + iw, iy + ih, s, s);
+}
+
 function paintTraces(x, W, H, ox = 0, oy = 0) {
   const alpha = Math.min(1, TRACE_FILL * traceGain());
   if (alpha <= 0.001) return;
-  x.save();
   traces.forEach((t) => {
     const px = ox + t.x * W, py = oy + t.y * H, pw = t.w * W, ph = t.h * H;
     const soft = Math.max(2, Math.min(pw, ph) * TRACE_SOFT);
-    const far = 100000;
-    x.shadowColor = hexToRgba(traceColor(PAPERS[t.cfgIndex]), alpha);
-    x.shadowBlur = soft;
-    x.shadowOffsetX = far;
-    x.shadowOffsetY = 0;
-    x.fillStyle = "#000";
-    // 화면 밖에 그리고 그 '번진 그림자'만 제자리에 떨어지게 함
-    x.fillRect(px + soft / 2 - far, py + soft / 2, Math.max(1, pw - soft), Math.max(1, ph - soft));
+    softRect(x, px, py, pw, ph, soft, traceColor(PAPERS[t.cfgIndex]), alpha);
   });
-  x.restore();
 }
 
 function drawTraces() {

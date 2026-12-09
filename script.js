@@ -838,12 +838,27 @@ function placeNow() {
   return { date: new Date(now.getTime() + diff), fixed: true };
 }
 
+// 모드: true = 스톡홀름의 해를 따름(어두워짐), false = 원래 색 그대로
+let followSun = true;
+try { followSun = localStorage.getItem("followSun") !== "0"; } catch (err) {}
+
+function setFollowSun(on) {
+  followSun = on;
+  try { localStorage.setItem("followSun", on ? "1" : "0"); } catch (err) {}
+  const btn = $("sunMode");
+  if (btn) {
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.title = on ? "지금: 스톡홀름의 해를 따름 (누르면 원래 색)" : "지금: 원래 색 (누르면 스톡홀름의 해를 따름)";
+  }
+  updateSun();
+}
+
 let sunTimer = null;
 function updateSun() {
   const { date, fixed } = placeNow();
   const alt = sunAltitude(date, PLACE.lat, PLACE.lon);
   const t = Math.min(1, Math.max(0, (alt - SUN_DARK_BELOW) / (SUN_BRIGHT_ABOVE - SUN_DARK_BELOW)));
-  const light = SUN_DARKEST + (1 - SUN_DARKEST) * t * t * (3 - 2 * t);   // 부드럽게 (smoothstep)
+  const light = followSun ? SUN_DARKEST + (1 - SUN_DARKEST) * t * t * (3 - 2 * t) : 1;   // 부드럽게 (smoothstep)
   document.documentElement.style.setProperty("--light", light.toFixed(3));
   state.light = light;
 
@@ -1265,7 +1280,8 @@ layoutPhoto();
 setPixel(0);
 setHalftone(0);
 setTraceLevel(traceLevel);
-updateSun();
+$("sunMode").addEventListener("click", () => setFollowSun(!followSun));
+setFollowSun(followSun);
 setInterval(updateSun, 30000);
 loadSharedTraces();
 

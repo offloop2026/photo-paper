@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Signal / Paper</title>
-  <link rel="stylesheet" href="style.css?v=20261209e" />
+  <link rel="stylesheet" href="style.css?v=20261209f" />
 </head>
 <body>
   <main class="app">
@@ -12,7 +12,11 @@
     <!-- 왼쪽 상단: 단어 필터 -->
     <aside class="word-bar" aria-label="단어 투명화 필터">
       <div class="word-chips" id="wordChips"></div>
-      <p class="sun-status" id="sunStatus" aria-live="polite"></p>
+      <div class="sun-row">
+        <p class="sun-status" id="sunStatus" aria-live="polite"></p>
+        <button type="button" class="sun-mode" id="sunMode" aria-pressed="true"
+                aria-label="스톡홀름의 해를 따라 어두워지기 켜기/끄기"><span></span></button>
+      </div>
     </aside>
 
     <!-- 왼쪽: 저장된 화면 더미 -->
@@ -88,6 +92,6 @@
     </div>
   </div>
 
-  <script src="script.js?v=20261209e"></script>
+  <script src="script.js?v=20261209f"></script>
 </body>
 </html>
